@@ -63,6 +63,12 @@ for (const theme of ["light", "dark"]) {
     shots.push({ card: "main", scenario: "winter-heat", theme, w, lang: "nl", coolOpen: true });
   }
 }
+// "Opwarmen", with the other settings folded as on a fresh dashboard.
+for (const theme of ["light", "dark"]) {
+  for (const s of ["away-cold", "warm-up-away", "warm-up-holding"]) {
+    shots.push({ card: "main", scenario: s, theme, w: 390, lang: "nl", more: "0" });
+  }
+}
 for (const s of ["winter-heat", "summer-cool", "override-next", "leaving-soon", "all-manual", "airco-external",
   "airco-unavailable", "cv-paused-morning", "pause-open", "autumn-idle"]) {
   shots.push({ card: "main", scenario: s, theme: "light", w: 390, lang: "en" });
@@ -167,7 +173,7 @@ let n = 0;
 for (const s of shots) {
   const name = `${s.card}-${s.scenario}${s.menu ? "-menu" + (s.pick ? "-" + s.pick.toLowerCase().replace(/\W+/g, "") : "") : ""}${s.coolOpen ? "-cool" : ""}-${s.theme}-${s.w}${s.lang === "en" ? "-en" : ""}`;
   if (filter && !name.includes(filter)) continue;
-  const { ctx, page } = await open(s);
+  const { ctx, page } = await open(s, s.more ? { more: s.more } : {});
   if (s.menu) {
     await page.evaluate((id) => window.__card.shadowRoot.querySelector(`button.chip[data-device="${id}"]`).click(), s.menu);
     if (s.pick) {

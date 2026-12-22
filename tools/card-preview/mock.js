@@ -99,6 +99,7 @@ function base(over = {}) {
     device_modes: modes(),
     support_paused_until: null,
     support_pause_kind: null,
+    warm_up: false,
     room_temperature_source: { kind: "mean", entity: null },
     external_takeover: true,
     warm_threshold: 22,
@@ -207,6 +208,48 @@ const SCENARIOS = {
       mode: "override_next_node",
       override_temperature: 22.5,
     }),
+  },
+  // Away for days, house at 11: "Opwarmen" runs, airco and CV heat together.
+  "warm-up-away": {
+    state: "auto",
+    airco: "heat",
+    cv: "heat",
+    attrs: base({
+      current_temperature: 11.4,
+      temperature: 21,
+      hvac_action: "heating",
+      intent: "heat",
+      presence: "away",
+      mode: "override_infinity",
+      override_temperature: 21,
+      warm_up: true,
+      support_active: true,
+      support_boost_until: "2026-10-01T23:30:00+02:00",
+      eta_minutes: 190,
+    }),
+  },
+  // "Opwarmen" reached its target: the CV left, the temperature holds until someone is home.
+  "warm-up-holding": {
+    state: "auto",
+    airco: "heat",
+    cv: "off",
+    attrs: base({
+      current_temperature: 21.1,
+      temperature: 21,
+      hvac_action: "idle",
+      intent: "idle",
+      presence: "away",
+      mode: "override_infinity",
+      override_temperature: 21,
+      warm_up: true,
+    }),
+  },
+  // Away and cold, nothing asked yet: the "Opwarmen" button is the first thing to tap.
+  "away-cold": {
+    state: "auto",
+    airco: "off",
+    cv: "off",
+    attrs: base({ current_temperature: 11.4, temperature: 15, heat_target: 15, presence: "away" }),
   },
   "override-timer": {
     state: "auto",
@@ -555,8 +598,12 @@ export function createHass(name, lang, onChange, dark = false) {
         Object.assign(a, { mode: "override_next_node", override_temperature: data.temperature });
       } else if (service === "set_override_infinity") {
         Object.assign(a, { mode: "override_infinity", override_temperature: data.temperature });
+      } else if (service === "warm_up") {
+        if (data.enabled === false) Object.assign(a, { mode: "auto", warm_up: false });
+        else Object.assign(a, { mode: "override_infinity", override_temperature: data.temperature, warm_up: true });
       } else if (service === "clear_override") {
         a.mode = "auto";
+        a.warm_up = false;
       } else if (service === "set_schedule") {
         a.schedule = data.schedule;
       }

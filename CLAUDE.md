@@ -179,6 +179,14 @@ mode would hand that decision back to whoever set it.
   off/manual keeps that. Card: button under CV-ondersteuning, shown only when the attribute exists.
   1.6.1: during the boost the support heater's setpoint is its own reading + 1 (`support_boost_lead`, min target+1,
   max +3): a CV thermostat that already reads warm from the Qlima would not fire at the plain target.
+- **"Opwarmen" = `warm_up`** (1.10.0): one call for "heat the house with everything, also while nobody is home"
+  (21-12-2026: house at 11 after days away, five separate taps on the phone and still cold). It switches the regeling
+  on, puts every device back on auto, sets an override without end that leaving does not interrupt (`_warm_up`,
+  stored in the override record) and starts the support boost for `WARM_UP_SUPPORT_MIN` 480 or until the target.
+  Coming home turns it into "until the next schedule block" (`_warm_up_came_home`); without a schedule it stays.
+  Any other override, `clear_override` or `warm_up enabled=false` ends it. Attribute `warm_up`. Card: the orange
+  button under the stepper (hidden without the attribute); fan, cooling and support sit behind "Meer instellingen"
+  (localStorage `smart-climate-card-more`; the preview harness opens them unless `more=0`).
 - **A temperature or "back to the schedule" switches an off regeling on** (1.5.6): `_switch_on_if_off` in the
   override setters and `clear_override` (log "regeling weer aan"). Before, the choice was stored but nothing ran.
 - **Primary off by hand = no heating** (1.4.5): `plan_routes` then sends no support device in, not as stand-in and not

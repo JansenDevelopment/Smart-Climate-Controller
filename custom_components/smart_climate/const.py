@@ -162,6 +162,7 @@ DEFAULT_SUPPORT_DELTA = 1.5
 DEFAULT_SUPPORT_GRACE_MIN = 15
 DEFAULT_SUPPORT_MIN_RISE = 0.3
 DEFAULT_SUPPORT_BOOST_MIN = 60
+WARM_UP_SUPPORT_MIN = 480  # 'Opwarmen': the support heater joins this long at most, or until the target
 
 # Attributes
 ATTR_MODE = "mode"
@@ -194,6 +195,7 @@ ATTR_DEVICE_MODES = "device_modes"
 ATTR_SUPPORT_PAUSED_UNTIL = "support_paused_until"
 ATTR_SUPPORT_PAUSE_KIND = "support_pause_kind"
 ATTR_SUPPORT_BOOST_UNTIL = "support_boost_until"
+ATTR_WARM_UP = "warm_up"  # 'Opwarmen': every heater, kept while away
 ATTR_ROOM_TEMPERATURE_SOURCE = "room_temperature_source"
 ATTR_EXTERNAL_TAKEOVER = "external_takeover"
 ATTR_WARM_THRESHOLD = "warm_threshold"
@@ -233,6 +235,7 @@ SERVICE_SET_HEAT_SUPPORT = "set_heat_support"
 SERVICE_SET_DEVICE_MODE = "set_device_mode"
 SERVICE_SET_SUPPORT_PAUSE = "set_support_pause"
 SERVICE_SET_SUPPORT_BOOST = "set_support_boost"
+SERVICE_WARM_UP = "warm_up"
 SERVICE_SET_OBSERVE = "set_observe"
 SERVICE_SET_BEHAVIOUR = "set_behaviour"
 

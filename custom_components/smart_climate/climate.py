@@ -64,6 +64,7 @@ from .const import (
     ATTR_SCHEDULE,
     ATTR_SUPPORT_ACTIVE,
     ATTR_SUPPORT_BOOST_UNTIL,
+    ATTR_WARM_UP,
     ATTR_SUPPORT_DELTA,
     ATTR_SUPPORT_ENABLED,
     ATTR_SUPPORT_PAUSE_KIND,
@@ -123,6 +124,7 @@ from .const import (
     DEFAULT_LEAD_MAX,
     DEFAULT_SKIP_UNTIL,
     DEFAULT_SUPPORT_BOOST_MIN,
+    WARM_UP_SUPPORT_MIN,
     DEFAULT_SUPPORT_DELTA,
     DEFAULT_SUPPORT_GRACE_MIN,
     DEFAULT_SUPPORT_MIN_RISE,
@@ -297,6 +299,7 @@ class SmartClimateEntity(ClimateEntity):
         self._override_start_time = None
         self._override_duration_minutes = 0
         self._next_node_datetime = None
+        self._warm_up = False  # 'Opwarmen': this override holds while away
         self._override_saved = entry.data.get(CONF_OVERRIDE)
         self._restore_override(self._override_saved)
         self._away_delay_task = None
@@ -506,7 +509,9 @@ class SmartClimateEntity(ClimateEntity):
                     # Someone came home
                     await self._cancel_away_delay()
                     self._presence = "home"
-                    if self._mode in (MODE_OVERRIDE_TIMER, MODE_OVERRIDE_INFINITY, MODE_OVERRIDE_NEXT_NODE) and self._interruptible:
+                    if self._warm_up_active():
+                        self._warm_up_came_home()
+                    elif self._mode in (MODE_OVERRIDE_TIMER, MODE_OVERRIDE_INFINITY, MODE_OVERRIDE_NEXT_NODE) and self._interruptible:
                         self._mode = MODE_AUTO
             except ValueError:
                 pass
@@ -574,8 +579,12 @@ class SmartClimateEntity(ClimateEntity):
             if zone_count > 0:
                 # Someone came home
                 await self._cancel_away_delay()
+                was_away = self._presence != "home"
                 self._presence = "home"
-                if self._mode in (MODE_OVERRIDE_TIMER, MODE_OVERRIDE_INFINITY, MODE_OVERRIDE_NEXT_NODE) and self._interruptible:
+                if self._warm_up_active():
+                    if was_away:
+                        self._warm_up_came_home()
+                elif self._mode in (MODE_OVERRIDE_TIMER, MODE_OVERRIDE_INFINITY, MODE_OVERRIDE_NEXT_NODE) and self._interruptible:
                     self._mode = MODE_AUTO
             else:
                 # Everyone left
@@ -586,8 +595,28 @@ class SmartClimateEntity(ClimateEntity):
     def _transition_to_away(self):
         """Transition presence to away and interrupt override if needed."""
         self._presence = "away"
+        if self._warm_up_active():
+            return  # 'Opwarmen' is meant for an empty house: leaving does not end it
         if self._mode in (MODE_OVERRIDE_TIMER, MODE_OVERRIDE_INFINITY, MODE_OVERRIDE_NEXT_NODE) and self._interruptible:
             self._mode = MODE_AUTO
+
+    def _warm_up_active(self):
+        """'Opwarmen' runs: an override without end that presence does not interrupt."""
+        return self._warm_up and self._mode == MODE_OVERRIDE_INFINITY
+
+    def _warm_up_came_home(self):
+        """Someone came home during 'Opwarmen': keep the temperature until the next schedule
+        block, then the schedule takes over. Without a schedule it stays until it is stopped."""
+        next_dt = schedule_helper.compute_next_node_datetime(self._schedule, dt_util.now())
+        if next_dt is None:
+            return
+        self._warm_up = False
+        self._mode = MODE_OVERRIDE_NEXT_NODE
+        self._next_node_datetime = next_dt
+        self._log_action(
+            WHO_CONTROL, None,
+            f"opwarmen: thuis, {self._override_temperature:g}° tot het volgende blok", self._room_temperature(),
+        )
 
     async def _start_away_delay(self):
         """Start away delay timer."""
@@ -1341,7 +1370,10 @@ class SmartClimateEntity(ClimateEntity):
             return {"mode": self._mode, "temperature": self._override_temperature,
                     "until": self._next_node_datetime.isoformat()}
         if self._mode == MODE_OVERRIDE_INFINITY:
-            return {"mode": self._mode, "temperature": self._override_temperature}
+            record = {"mode": self._mode, "temperature": self._override_temperature}
+            if self._warm_up:
+                record["warm_up"] = True
+            return record
         return None
 
     def _sync_override(self):
@@ -1373,6 +1405,7 @@ class SmartClimateEntity(ClimateEntity):
             return
         self._mode = mode
         self._override_temperature = record["temperature"]
+        self._warm_up = mode == MODE_OVERRIDE_INFINITY and bool(record.get("warm_up"))
 
     def _release_hand_takeovers(self):
         """Choosing a temperature on the coordinator means: you drive it. Devices it let go of
@@ -1398,6 +1431,7 @@ class SmartClimateEntity(ClimateEntity):
 
     async def async_set_override_timer(self, minutes: int, temperature: float):
         """Set override timer mode."""
+        self._warm_up = False
         self._mode = MODE_OVERRIDE_TIMER
         self._override_temperature = temperature
         self._override_start_time = dt_util.now()
@@ -1411,6 +1445,7 @@ class SmartClimateEntity(ClimateEntity):
 
     async def async_set_override_infinity(self, temperature: float):
         """Set override infinity mode."""
+        self._warm_up = False
         self._mode = MODE_OVERRIDE_INFINITY
         self._override_temperature = temperature
         self._override_start_time = None
@@ -1432,6 +1467,7 @@ class SmartClimateEntity(ClimateEntity):
             )
             await self.async_set_override_infinity(temperature)
             return
+        self._warm_up = False
         self._mode = MODE_OVERRIDE_NEXT_NODE
         self._override_temperature = temperature
         self._next_node_datetime = next_dt
@@ -1444,6 +1480,9 @@ class SmartClimateEntity(ClimateEntity):
 
     async def async_clear_override(self):
         """Clear override and return to AUTO."""
+        if self._warm_up and self._support_boost_until is not None:
+            self._end_support_boost("gestopt", self._room_temperature())  # the CV came with 'Opwarmen'
+        self._warm_up = False
         self._mode = MODE_AUTO
         self._override_start_time = None
         self._next_node_datetime = None
@@ -1703,6 +1742,38 @@ class SmartClimateEntity(ClimateEntity):
         await self._apply_control()
         self.async_write_ha_state()
 
+    async def async_warm_up(self, enabled=True, temperature=None):
+        """'Opwarmen': heat the house to ``temperature`` (default the home temperature) with
+        every heater, also while nobody is home. One call does what took five: regeling on,
+        every device back on auto, a temperature without end that leaving does not interrupt,
+        and the support heater joins until the room reaches the target. After a homecoming the
+        temperature holds until the next schedule block. ``enabled=False`` goes back to the schedule."""
+        room = self._room_temperature()
+        if not enabled:
+            if self._support_boost_until is not None:
+                self._end_support_boost("gestopt", room)
+            await self.async_clear_override()
+            return
+        target = float(temperature) if temperature is not None else float(self._auto_temperature)
+        now = dt_util.now()
+        for dev in self._devices:
+            if self._device_modes.pop(dev["entity_id"], None) is not None:
+                self._log_action(WHO_USER, dev["entity_id"], "stand auto", room)
+        self._warm_up = True
+        self._mode = MODE_OVERRIDE_INFINITY
+        self._override_temperature = target
+        self._override_start_time = None
+        self._support_boost_until = now + timedelta(minutes=WARM_UP_SUPPORT_MIN)
+        self._log_action(WHO_USER, None, f"opwarmen naar {target:g}° met alles, ook als er niemand thuis is", room)
+        self._switch_on_if_off()
+        self._persist(**{
+            CONF_SUPPORT_BOOST_UNTIL: self._support_boost_until.isoformat(),
+            CONF_DEVICE_MODES: dict(self._device_modes),
+        })
+        self._sync_override()
+        await self._apply_control()
+        self.async_write_ha_state()
+
     async def async_set_support_boost(self, enabled=True, minutes=None):
         """'CV erbij': let the support heater join now, for ``minutes`` (default an hour)
         or until the room reaches its target, whichever comes first. Lifts a support
@@ -1959,6 +2030,7 @@ class SmartClimateEntity(ClimateEntity):
             ATTR_SUPPORT_PAUSED_UNTIL: self._support_paused_until(),
             ATTR_SUPPORT_PAUSE_KIND: self._support_pause_kind(),
             ATTR_SUPPORT_BOOST_UNTIL: self._support_boost_until.isoformat() if self._support_boost_until else None,
+            ATTR_WARM_UP: self._warm_up_active(),
             ATTR_ROOM_TEMPERATURE_SOURCE: self._room_temperature_source(),
             ATTR_EXTERNAL_TAKEOVER: bool(self._conf(CONF_EXTERNAL_TAKEOVER, True)),
             ATTR_SUPPORT_DELTA: self._conf(CONF_SUPPORT_DELTA, DEFAULT_SUPPORT_DELTA),

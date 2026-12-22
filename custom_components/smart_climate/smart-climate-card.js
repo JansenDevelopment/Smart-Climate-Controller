@@ -84,6 +84,20 @@ const TEXT = {
     supportTitle: "CV-ondersteuning",
     supportText: "Mag bijspringen als de kamer {d} onder het doel zit",
     supportActive: "Actief",
+    warmStart: "Huis opwarmen naar {t}",
+    warmStartSub: "Met {names}, ook als er niemand thuis is",
+    warmStartSubOne: "Ook als er niemand thuis is",
+    warmHeating: "Opwarmen naar {t}",
+    warmHolding: "Houdt {t} vast",
+    warmWithAll: "{names} verwarmen samen tot het {t} is.",
+    warmWithOne: "{names} verwarmt tot het {t} is.",
+    warmStays: "Blijft zo tot je thuiskomt; daarna tot het volgende blok van het schema.",
+    warmEta: "nog ongeveer {t}",
+    warmStop: "Stoppen",
+    warmStatus: "Opwarmen",
+    howLong: "Of kies voor hoe lang",
+    moreOpen: "Meer instellingen",
+    moreClose: "Minder instellingen",
     boostStart: "{Support} erbij (1 uur)",
     boostActive: "{Support} doet mee tot {t} of tot het doel",
     boostStop: "Stoppen",
@@ -192,6 +206,20 @@ const TEXT = {
     supportTitle: "Heat support",
     supportText: "May join in when the room is {d} below the target",
     supportActive: "Active",
+    warmStart: "Warm the house to {t}",
+    warmStartSub: "With {names}, also when nobody is home",
+    warmStartSubOne: "Also when nobody is home",
+    warmHeating: "Warming up to {t}",
+    warmHolding: "Holding {t}",
+    warmWithAll: "{names} heat together until it is {t}.",
+    warmWithOne: "{names} heats until it is {t}.",
+    warmStays: "Stays like this until you come home; then until the next schedule block.",
+    warmEta: "about {t} to go",
+    warmStop: "Stop",
+    warmStatus: "Warming up",
+    howLong: "Or choose for how long",
+    moreOpen: "More settings",
+    moreClose: "Fewer settings",
     boostStart: "{Support} join now (1 hour)",
     boostActive: "{Support} joins until {t} or the target",
     boostStop: "Stop",
@@ -255,6 +283,7 @@ class SmartClimateCard extends LitElement {
     _overrideTemp: { state: true },
     _menu: { state: true }, // { id, mode } while a device's control menu is open
     _coolOpen: { state: true }, // the cooling block is unfolded although cooling is not relevant
+    _moreOpen: { state: true }, // fan, cooling and support are unfolded
   };
 
   static getConfigElement() {
@@ -274,6 +303,11 @@ class SmartClimateCard extends LitElement {
     }
     this.config = config;
     this._touched = false;
+    try {
+      this._moreOpen = localStorage.getItem("smart-climate-card-more") === "1";
+    } catch (e) {
+      this._moreOpen = false;
+    }
   }
 
   disconnectedCallback() {
@@ -384,9 +418,17 @@ class SmartClimateCard extends LitElement {
           ${this._renderHeader(entity, attrs, isOff)}
           <div class="body" ?dimmed=${isOff}>
             ${this._renderOverride(attrs)}
-            ${this._renderFan()}
-            ${this._renderCooling(attrs)}
-            ${this._renderSupport(attrs)}
+            <button
+              class="more"
+              aria-expanded=${this._moreOpen ? "true" : "false"}
+              @click=${this.onToggleMore}
+            >
+              <ha-icon icon=${this._moreOpen ? "mdi:chevron-up" : "mdi:tune-variant"}></ha-icon>
+              ${this._t(this._moreOpen ? "moreClose" : "moreOpen")}
+            </button>
+            ${this._moreOpen
+              ? html`${this._renderFan()} ${this._renderCooling(attrs)} ${this._renderSupport(attrs)}`
+              : ""}
           </div>
         </div>
       </ha-card>
@@ -989,6 +1031,7 @@ class SmartClimateCard extends LitElement {
 
     let status = this._t("followsSchedule");
     if (isTimer) status = this._t("remaining", { t: this._minutes(attrs.remaining_minutes ?? 0) });
+    else if (attrs.warm_up) status = this._t("warmStatus");
     else if (isInfinity) status = this._t("always");
     else if (isNext) status = this._t("untilNext");
 
@@ -1015,13 +1058,19 @@ class SmartClimateCard extends LitElement {
             <ha-icon icon="mdi:plus"></ha-icon>
           </button>
         </div>
+        ${this._renderWarmUp(attrs, value)}
+        ${"warm_up" in attrs ? html`<div class="how-long">${this._t("howLong")}</div>` : ""}
         <div class="choices">
           <button class="choice" @click=${() => this.startOverride("timer", 30)}>${this._t("min30")}</button>
           <button class="choice" @click=${() => this.startOverride("timer", 120)}>${this._t("hours2")}</button>
           <button class="choice" ?active=${isNext} @click=${() => this.startOverride("next_node")}>
             ${this._t("nextNode")}
           </button>
-          <button class="choice" ?active=${isInfinity} @click=${() => this.startOverride("infinity")}>
+          <button
+            class="choice"
+            ?active=${isInfinity && !attrs.warm_up}
+            @click=${() => this.startOverride("infinity")}
+          >
             ${this._t("infinity")}
           </button>
         </div>
@@ -1031,6 +1080,59 @@ class SmartClimateCard extends LitElement {
             </button>`
           : ""}
       </section>
+    `;
+  }
+
+  /**
+   * "Opwarmen": one button that heats the house with every heater, also while nobody is home.
+   * Hidden on backends without it (no attribute).
+   */
+  _renderWarmUp(attrs, value) {
+    if (!("warm_up" in attrs)) return "";
+    const heaters = this._devices(attrs).filter((d) => d.role !== "cool");
+    const names = heaters.map((d) => entityName(this.hass, d.entity_id)).join(this._t("and"));
+    if (!attrs.warm_up) {
+      return html`
+        <button class="warm" @click=${this.onWarmUp}>
+          <ha-icon icon="mdi:fire"></ha-icon>
+          <span class="warm-text">
+            <span class="warm-title">${this._t("warmStart", { t: fmtTemp(value, this.hass) })}</span>
+            <span class="warm-sub">
+              ${heaters.length > 1 ? this._t("warmStartSub", { names }) : this._t("warmStartSubOne")}
+            </span>
+          </span>
+        </button>
+      `;
+    }
+    const t = fmtTemp(attrs.override_temperature, this.hass);
+    const room = attrs.current_temperature;
+    const reached = typeof room === "number" && room >= Number(attrs.override_temperature);
+    const eta = !reached && Number(attrs.eta_minutes) > 0 ? this._minutes(attrs.eta_minutes) : null;
+    const primary = heaters.find((d) => d.tier !== "support") ?? heaters[0];
+    const together = attrs.support_boost_until && heaters.length > 1;
+    return html`
+      <div class="warm warm--on" role="status">
+        <ha-icon icon="mdi:fire"></ha-icon>
+        <span class="warm-text">
+          <span class="warm-title">
+            ${this._t(reached ? "warmHolding" : "warmHeating", { t })}${eta
+              ? html`<span class="warm-eta"> · ${this._t("warmEta", { t: eta })}</span>`
+              : ""}
+          </span>
+          <span class="warm-sub">
+            ${reached
+              ? ""
+              : this._t(together ? "warmWithAll" : "warmWithOne", {
+                  names: together ? names : primary ? entityName(this.hass, primary.entity_id) : "",
+                  t,
+                })}
+            ${this._t("warmStays")}
+          </span>
+        </span>
+        <button class="choice warm-stop" @click=${this.onWarmUpStop}>
+          <ha-icon icon="mdi:stop"></ha-icon>${this._t("warmStop")}
+        </button>
+      </div>
     `;
   }
 
@@ -1142,7 +1244,9 @@ class SmartClimateCard extends LitElement {
       this._reapplyTimer = setTimeout(() => {
         this._reapplyTimer = null;
         const a = this.hass.states[this.config.entity]?.attributes ?? {};
-        if (a.mode === "override_timer") {
+        if (a.warm_up) {
+          this.onWarmUp();
+        } else if (a.mode === "override_timer") {
           this.startOverride("timer", Math.max(1, Number(a.remaining_minutes) || 30));
         } else if (a.mode === "override_infinity") {
           this.startOverride("infinity");
@@ -1165,6 +1269,31 @@ class SmartClimateCard extends LitElement {
       this.hass.callService("smart_climate", "set_override_next_node", { entity_id, temperature });
     } else {
       this.hass.callService("smart_climate", "set_override_infinity", { entity_id, temperature });
+    }
+  }
+
+  onWarmUp() {
+    const entity_id = this.config.entity;
+    const attrs = this.hass.states[entity_id]?.attributes ?? {};
+    const temperature = this._stepValue(attrs);
+    this._overrideTemp = temperature;
+    this._touched = true;
+    this.hass.callService("smart_climate", "warm_up", { entity_id, temperature });
+  }
+
+  onWarmUpStop() {
+    clearTimeout(this._reapplyTimer);
+    this._reapplyTimer = null;
+    this._touched = false;
+    this.hass.callService("smart_climate", "warm_up", { entity_id: this.config.entity, enabled: false });
+  }
+
+  onToggleMore() {
+    this._moreOpen = !this._moreOpen;
+    try {
+      localStorage.setItem("smart-climate-card-more", this._moreOpen ? "1" : "0");
+    } catch (e) {
+      /* private mode: the choice just does not stick */
     }
   }
 
@@ -1467,6 +1596,107 @@ class SmartClimateCard extends LitElement {
       margin: 10px 0 6px;
       font-size: 13px;
       color: var(--sc-muted);
+    }
+
+    /* "Opwarmen" */
+    .warm {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      box-sizing: border-box;
+      margin-top: 14px;
+      padding: 12px 16px;
+      min-height: 64px;
+      border: none;
+      border-radius: 16px;
+      background: #b8430f;
+      color: #fff;
+      text-align: left;
+      font: inherit;
+    }
+
+    button.warm {
+      cursor: pointer;
+    }
+
+    button.warm:hover {
+      background: #a23a0c;
+    }
+
+    .warm > ha-icon {
+      --mdc-icon-size: 28px;
+      flex: none;
+    }
+
+    .warm-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .warm-title {
+      font-size: 17px;
+      font-weight: 600;
+    }
+
+    .warm-eta {
+      font-weight: 400;
+    }
+
+    .warm-sub {
+      font-size: 13px;
+      line-height: 1.35;
+      opacity: 0.92;
+    }
+
+    .warm--on {
+      flex-wrap: wrap;
+      align-items: flex-start;
+      background: rgba(217, 84, 30, 0.16);
+      color: var(--primary-text-color);
+      border: 1px solid #d9541e;
+    }
+
+    .warm--on > ha-icon {
+      color: #d9541e;
+    }
+
+    .warm--on .warm-text {
+      flex: 1 1 calc(100% - 44px);
+    }
+
+    .warm-stop {
+      flex: 1 1 100%;
+      justify-content: center;
+    }
+
+    .how-long {
+      margin-top: 16px;
+      font-size: 13px;
+      color: var(--sc-muted);
+    }
+
+    .more {
+      display: inline-flex;
+      align-items: center;
+      align-self: flex-start;
+      gap: 8px;
+      min-height: var(--sc-tap);
+      padding: 6px 12px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      font: inherit;
+      font-size: 14px;
+      color: var(--sc-link);
+      cursor: pointer;
+    }
+
+    .more:hover {
+      background: rgba(127, 127, 127, 0.12);
     }
 
     /* "CV erbij" */

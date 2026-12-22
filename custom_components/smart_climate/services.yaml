@@ -529,3 +529,38 @@ set_support_boost:
           max: 480
           step: 10
           unit_of_measurement: min
+
+warm_up:
+  name: Warm up
+  description: >-
+    "Opwarmen": heat the house to a temperature with every heater, also while
+    nobody is home. Switches the regeling on, puts every device back on auto,
+    holds the temperature without end (leaving does not interrupt it) and lets
+    the support heater join until the room reaches the target. After a
+    homecoming the temperature holds until the next schedule block.
+  fields:
+    entity_id:
+      name: Entity
+      description: The Smart Climate entity.
+      required: true
+      selector:
+        entity:
+          domain: climate
+          integration: smart_climate
+    enabled:
+      name: Warm up
+      description: true to start, false to go back to the schedule.
+      required: false
+      default: true
+      selector:
+        boolean:
+    temperature:
+      name: Temperature
+      description: Target (default the home temperature).
+      required: false
+      selector:
+        number:
+          min: 7
+          max: 35
+          step: 0.5
+          unit_of_measurement: "°C"

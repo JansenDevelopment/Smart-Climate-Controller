@@ -33,6 +33,7 @@ from .const import (
     SERVICE_SET_OVERRIDE_TIMER,
     SERVICE_SET_SCHEDULE,
     SERVICE_SET_SUPPORT_BOOST,
+    SERVICE_WARM_UP,
     SERVICE_SET_SUPPORT_PAUSE,
 )
 
@@ -246,3 +247,13 @@ async def async_register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(
         DOMAIN, SERVICE_SET_SUPPORT_BOOST, handle_set_support_boost
     )
+
+    async def handle_warm_up(call: ServiceCall) -> None:
+        entity = _get_entity(hass, call)
+        if entity:
+            await entity.async_warm_up(
+                enabled=call.data.get("enabled", True),
+                temperature=call.data.get("temperature"),
+            )
+
+    hass.services.async_register(DOMAIN, SERVICE_WARM_UP, handle_warm_up)

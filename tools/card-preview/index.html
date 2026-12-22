@@ -8,6 +8,7 @@
   Query parameters:
     card=main|schedule   which card to show (default main)
     scenario=<name>      see mock.js (default autumn-idle)
+    more=0               fan, cooling and support folded, as on a fresh dashboard
     theme=light|dark     HA default palette (default light)
     lang=nl|en           hass.language (default nl)
     w=<px>               card width (default 100%)
@@ -79,6 +80,8 @@
 
     const card = document.createElement(kind);
     card.setConfig({ entity: ENTITY });
+    // The settings below the temperature are folded by default; the harness shows them unless more=0.
+    card._moreOpen = q.get("more") !== "0";
     const dark = q.get("theme") === "dark";
     const hass = createHass(q.get("scenario") ?? "autumn-idle", q.get("lang") ?? "nl", (states) => {
       // New object each time, like Home Assistant does.
