@@ -608,7 +608,7 @@ class SmartClimateCard extends LitElement {
       const support = d.tier === "support";
       const kind =
         mode !== "auto" || unavailable ? "" : state === "heat" ? "heat" : state === "cool" ? "cool" : "";
-      let icon = support ? "mdi:radiator" : "mdi:air-conditioning";
+      let icon = support ? "mdi:radiator" : "mdi:air-conditioner";
       if (unavailable) icon = "mdi:alert-circle-outline";
       else if (mode === "manual") icon = "mdi:hand-back-left";
       else if (mode === "off") icon = support ? "mdi:radiator-off" : "mdi:snowflake-off";
