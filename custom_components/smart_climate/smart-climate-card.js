@@ -438,7 +438,7 @@ class SmartClimateCard extends LitElement {
               ${this._t(this._moreOpen ? "moreClose" : "moreOpen")}
             </button>
             ${this._moreOpen
-              ? html`${this._renderFan()} ${this._renderCooling(attrs)} ${this._renderSupport(attrs)}`
+              ? html`${this._renderFan(attrs)} ${this._renderCooling(attrs)} ${this._renderSupport(attrs)}`
               : ""}
           </div>
         </div>
@@ -898,7 +898,7 @@ class SmartClimateCard extends LitElement {
   }
 
   /** Fan speed: "auto" = Smart Climate's boost chooses, a fixed speed holds the device there. */
-  _renderFan() {
+  _renderFan(attrs) {
     const st = this.hass.states[this.config.entity];
     const modes = (st?.attributes.fan_modes || []).filter((m) => ["auto", "low", "medium", "high"].includes(m));
     if (!modes.length) return "";

@@ -100,6 +100,8 @@ function base(over = {}) {
     support_paused_until: null,
     support_pause_kind: null,
     warm_up: false,
+    fan_modes: ["auto", "low", "medium", "high"],
+    fan_mode: "auto",
     room_temperature_source: { kind: "mean", entity: null },
     external_takeover: true,
     warm_threshold: 22,
@@ -527,7 +529,7 @@ export function createHass(name, lang, onChange, dark = false) {
       state: sc.airco,
       attributes: {
         friendly_name: "Airco Climate", hvac_modes: ["off", "heat", "cool", "fan_only"],
-        temperature: sc.airco === "cool" ? 20 : 28, fan_mode: "medium",
+        temperature: sc.airco === "cool" ? 20 : 28, fan_mode: "medium", fan_modes: ["auto", "low", "medium", "high"],
       },
     },
     "zone.home": { entity_id: "zone.home", state: "1", attributes: { friendly_name: "Home" } },
