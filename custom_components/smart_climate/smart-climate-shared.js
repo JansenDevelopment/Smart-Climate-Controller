@@ -53,6 +53,17 @@ export function supportName(attrs, hass) {
 }
 
 /**
+ * Name of a device of the coordinator. A thermostat is often named after its room
+ * ("Woonkamer"), which reads as the room and not as the heater: the only support heater is
+ * called by its role (supportName), others by their friendly name without "Climate".
+ */
+export function deviceName(attrs, hass, entityId) {
+  const support = supportDevices(attrs);
+  if (support.length === 1 && support[0].entity_id === entityId) return supportName(attrs, hass);
+  return entityName(hass, entityId).replace(/\s+climate$/i, "");
+}
+
+/**
  * Control mode of one actuator: "auto" (the coordinator drives it), "off" (kept
  * off, never used) or "manual" (hands off). Backends without `device_modes`
  * know only "auto". Returns `{ mode, until, source }`: `until` is an ISO string or

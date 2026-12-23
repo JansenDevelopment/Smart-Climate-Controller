@@ -65,7 +65,7 @@ for (const theme of ["light", "dark"]) {
 }
 // "Opwarmen", with the other settings folded as on a fresh dashboard.
 for (const theme of ["light", "dark"]) {
-  for (const s of ["away-cold", "warm-up-away", "warm-up-holding"]) {
+  for (const s of ["away-cold", "warm-up-away", "warm-up-holding", "override-timer"]) {
     shots.push({ card: "main", scenario: s, theme, w: 390, lang: "nl", more: "0" });
   }
 }
@@ -170,8 +170,8 @@ async function open(s, extra = {}) {
 }
 
 let n = 0;
-for (const s of shots) {
-  const name = `${s.card}-${s.scenario}${s.menu ? "-menu" + (s.pick ? "-" + s.pick.toLowerCase().replace(/\W+/g, "") : "") : ""}${s.coolOpen ? "-cool" : ""}-${s.theme}-${s.w}${s.lang === "en" ? "-en" : ""}`;
+for (const s of process.env.SMOKE_ONLY ? [] : shots) {
+  const name = `${s.card}-${s.scenario}${s.more ? "-folded" : ""}${s.menu ? "-menu" + (s.pick ? "-" + s.pick.toLowerCase().replace(/\W+/g, "") : "") : ""}${s.coolOpen ? "-cool" : ""}-${s.theme}-${s.w}${s.lang === "en" ? "-en" : ""}`;
   if (filter && !name.includes(filter)) continue;
   const { ctx, page } = await open(s, s.more ? { more: s.more } : {});
   if (s.menu) {
@@ -336,7 +336,7 @@ if (!filter) {
     await choice("1 uur", ".leaving");
     check("'Ik ga zo weg' 1 uur -> minutes 60", (await last()).includes('"enabled":true,"minutes":60'), await last());
     await page.waitForTimeout(100);
-    check("shows 'CV gepauzeerd, nog 1 u' + Hervat", (await text(".leaving-active")).startsWith("CV gepauzeerd, nog 1 u"), await text(".leaving-active"));
+    check("shows 'CV gepauzeerd, nog 1 u' + Hervat", ((await text(".leaving-active")) ?? "").startsWith("CV gepauzeerd, nog 1 u"), await text(".leaving-active"));
     check("short pause: morning toggle stays off", (await text(".toggle-chip")) === "Geen CV tot morgenochtend");
     await choice("Hervat", ".leaving");
     check("Hervat -> enabled false", (await last()).endsWith('"enabled":false}'), await last());

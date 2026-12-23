@@ -187,6 +187,9 @@ mode would hand that decision back to whoever set it.
   Any other override, `clear_override` or `warm_up enabled=false` ends it. Attribute `warm_up`. Card: the orange
   button under the stepper (hidden without the attribute); fan, cooling and support sit behind "Meer instellingen"
   (localStorage `smart-climate-card-more`; the preview harness opens them unless `more=0`).
+- **Card: one row per device** (1.10.0): what it does, plus a reason only when the state does not explain itself; its
+  own setpoint and fan are in the menu behind a tap. The only support heater is called by its role ("CV"), not by its
+  friendly name, which is the room (`deviceName` in shared). Keep the card calm: no text that repeats a row.
 - **A temperature or "back to the schedule" switches an off regeling on** (1.5.6): `_switch_on_if_off` in the
   override setters and `clear_override` (log "regeling weer aan"). Before, the choice was stored but nothing ran.
 - **Primary off by hand = no heating** (1.4.5): `plan_routes` then sends no support device in, not as stand-in and not

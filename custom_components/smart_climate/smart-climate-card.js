@@ -5,6 +5,7 @@ import {
   fmtNum,
   fmtTemp,
   entityName,
+  deviceName,
   supportDevices,
   supportName,
   deviceMode,
@@ -84,14 +85,19 @@ const TEXT = {
     supportTitle: "CV-ondersteuning",
     supportText: "Mag bijspringen als de kamer {d} onder het doel zit",
     supportActive: "Actief",
+    devSet: "toestel op {t}",
+    devFan: "ventilator {f}",
+    devIdleOn: "aan, warmt nu niet",
+    devDefrost: "ontdooit even",
+    devStandby: "mag bijspringen onder {t}",
+    devNoSupport: "doet niet mee: ondersteuning staat uit",
+    devices: "Toestellen",
     warmStart: "Huis opwarmen naar {t}",
     warmStartSub: "Met {names}, ook als er niemand thuis is",
     warmStartSubOne: "Ook als er niemand thuis is",
     warmHeating: "Opwarmen naar {t}",
     warmHolding: "Houdt {t} vast",
-    warmWithAll: "{names} verwarmen samen tot het {t} is.",
-    warmWithOne: "{names} verwarmt tot het {t} is.",
-    warmStays: "Blijft zo tot je thuiskomt; daarna tot het volgende blok van het schema.",
+    warmStays: "Ook als er niemand thuis is. Na thuiskomst blijft het zo tot het volgende blok van het schema.",
     warmEta: "nog ongeveer {t}",
     warmStop: "Stoppen",
     warmStatus: "Opwarmen",
@@ -206,14 +212,19 @@ const TEXT = {
     supportTitle: "Heat support",
     supportText: "May join in when the room is {d} below the target",
     supportActive: "Active",
+    devSet: "device at {t}",
+    devFan: "fan {f}",
+    devIdleOn: "on, not heating now",
+    devDefrost: "defrosting",
+    devStandby: "may join below {t}",
+    devNoSupport: "does not join: support is off",
+    devices: "Devices",
     warmStart: "Warm the house to {t}",
     warmStartSub: "With {names}, also when nobody is home",
     warmStartSubOne: "Also when nobody is home",
     warmHeating: "Warming up to {t}",
     warmHolding: "Holding {t}",
-    warmWithAll: "{names} heat together until it is {t}.",
-    warmWithOne: "{names} heats until it is {t}.",
-    warmStays: "Stays like this until you come home; then until the next schedule block.",
+    warmStays: "Also when nobody is home. After you come home it holds until the next schedule block.",
     warmEta: "about {t} to go",
     warmStop: "Stop",
     warmStatus: "Warming up",
@@ -468,7 +479,7 @@ class SmartClimateCard extends LitElement {
               ? this._t("goal", { t: fmtTemp(attrs.temperature, this.hass) })
               : ""}
           </div>
-          ${source ? html`<div class="source">${source}</div>` : ""}
+          ${source && this._moreOpen ? html`<div class="source">${source}</div>` : ""}
         </div>
         <div class="head-right">
           <div class="head-top">
@@ -483,10 +494,12 @@ class SmartClimateCard extends LitElement {
               <ha-icon icon="mdi:power"></ha-icon>
             </button>
           </div>
-          <div class="chips">${this._renderDeviceChips(attrs)}</div>
         </div>
       </div>
-      <div class="sentence">${this._sentence(attrs, isOff)}</div>
+      <div class="chips" role="group" aria-label=${this._t("devices")}>
+        ${this._renderDeviceChips(attrs, isOff)}
+      </div>
+      <div class="sentence" ?quiet=${this._rowsSayItAll(attrs, isOff)}>${this._sentence(attrs, isOff)}</div>
       ${this._renderDeviceMenu(attrs)}
     `;
   }
@@ -500,7 +513,7 @@ class SmartClimateCard extends LitElement {
       return this._t("roomSensor", { name: entityName(this.hass, src.entity) });
     }
     if (src.kind === "primary" && src.entity) {
-      return this._t("roomPrimary", { name: entityName(this.hass, src.entity) });
+      return this._t("roomPrimary", { name: deviceName(attrs, this.hass, src.entity) });
     }
     return "";
   }
@@ -541,7 +554,53 @@ class SmartClimateCard extends LitElement {
     return text === key ? String(state) : text;
   }
 
-  _renderDeviceChips(attrs) {
+  /** The device rows already tell the whole story: the sentence is then for screen readers only. */
+  _rowsSayItAll(attrs, isOff) {
+    if (isOff || supportPause(attrs)?.kind) return false;
+    const devices = this._devices(attrs);
+    const state = (d) => this.hass.states[d.entity_id]?.state;
+    return (
+      devices.every((d) => !isUnavailable(state(d)) && deviceMode(attrs, d.entity_id).mode === "auto") &&
+      devices.some((d) => ["heat", "cool"].includes(state(d)) && !this._isIdling(d.entity_id))
+    );
+  }
+
+  /** On according to its state, but the device itself reports that it is not heating or cooling. */
+  _isIdling(entityId) {
+    const st = this.hass.states[entityId];
+    return (st?.state === "heat" || st?.state === "cool") && st.attributes?.hvac_action === "idle";
+  }
+
+  /** One short reason under a device, only when its state alone does not explain itself. */
+  _deviceDetail(d, attrs, isOff) {
+    const state = this.hass.states[d.entity_id]?.state;
+    if (isOff || isUnavailable(state) || deviceMode(attrs, d.entity_id).mode !== "auto") return "";
+    if (attrs.learning?.[d.entity_id]?.defrosting) return this._t("devDefrost");
+    if (d.tier !== "support" || state !== "off") return "";
+    if (attrs.support_enabled === false) return this._t("devNoSupport");
+    if (!Number.isFinite(attrs.temperature)) return "";
+    const below = attrs.temperature - (Number(attrs.support_delta) || DEFAULT_SUPPORT_DELTA);
+    return this._t("devStandby", { t: fmtTemp(below, this.hass) });
+  }
+
+  /** What the device itself is set to: setpoint and fan. Shown in its menu, not on the card. */
+  _deviceSetting(entityId) {
+    const st = this.hass.states[entityId];
+    if (isUnavailable(st?.state) || st.state === "off") return "";
+    const parts = [];
+    if (st.attributes?.temperature != null) {
+      parts.push(this._t("devSet", { t: fmtTemp(st.attributes.temperature, this.hass) }));
+    }
+    const fan = st.attributes?.fan_mode;
+    if (fan) {
+      const key = `fan_${fan}`;
+      const label = fan === "auto" ? "auto" : this._t(key);
+      parts.push(this._t("devFan", { f: label === key ? fan : label.toLowerCase() }));
+    }
+    return parts.join(" · ");
+  }
+
+  _renderDeviceChips(attrs, isOff) {
     return this._devices(attrs).map((d) => {
       const { mode, until, source } = deviceMode(attrs, d.entity_id);
       const state = this.hass.states[d.entity_id]?.state;
@@ -555,11 +614,13 @@ class SmartClimateCard extends LitElement {
       else if (mode === "off") icon = support ? "mdi:radiator-off" : "mdi:snowflake-off";
       const control = mode !== "auto" ? this._controlLabel(mode, until, source) : "";
       const open = this._menu?.id === d.entity_id;
+      const idling = this._isIdling(d.entity_id);
+      const detail = this._deviceDetail(d, attrs, isOff);
       return html`
         <button
           class="chip"
           data-device=${d.entity_id}
-          data-kind=${kind || "device"}
+          data-kind=${(!idling && kind) || "device"}
           data-mode=${mode}
           data-source=${source}
           data-unavailable=${unavailable ? "true" : "false"}
@@ -571,11 +632,13 @@ class SmartClimateCard extends LitElement {
           <ha-icon icon=${icon}></ha-icon>
           <span class="chip-text">
             <span class="chip-line">
-              <span class="chip-name">${entityName(this.hass, d.entity_id)}</span>
-              <span class="chip-sub">· ${this._stateLabel(state)}</span>
+              <span class="chip-name">${deviceName(attrs, this.hass, d.entity_id)}</span>
+              <span class="chip-sub">· ${idling ? this._t("devIdleOn") : this._stateLabel(state)}</span>
             </span>
+            ${detail ? html`<span class="chip-detail">${detail}</span>` : ""}
             ${control ? html`<span class="chip-ctl">${control}</span>` : ""}
           </span>
+          <ha-icon class="chip-more" icon=${open ? "mdi:chevron-up" : "mdi:chevron-down"}></ha-icon>
         </button>
       `;
     });
@@ -604,7 +667,8 @@ class SmartClimateCard extends LitElement {
     if (!dev) return "";
     const current = deviceMode(attrs, dev.entity_id).mode;
     const picked = this._menu.mode ?? current;
-    const name = entityName(this.hass, dev.entity_id);
+    const name = deviceName(attrs, this.hass, dev.entity_id);
+    const setting = this._deviceSetting(dev.entity_id);
     const modes = [
       ["auto", "devAuto"],
       ["off", "devOff"],
@@ -620,6 +684,7 @@ class SmartClimateCard extends LitElement {
             <ha-icon icon="mdi:close"></ha-icon>
           </button>
         </div>
+        ${setting ? html`<div class="devmenu-set">${setting}</div>` : ""}
         <div class="segmented" role="group" aria-label=${this._t("devMode", { name })}>
           ${modes.map(
             ([m, key]) => html`
@@ -668,7 +733,7 @@ class SmartClimateCard extends LitElement {
     const target = fmtTemp(attrs.temperature, this.hass);
     const devices = this._devices(attrs);
     const down = (d) => isUnavailable(this.hass.states[d.entity_id]?.state);
-    const namesOf = (list) => list.map((d) => entityName(this.hass, d.entity_id)).join(this._t("and"));
+    const namesOf = (list) => list.map((d) => deviceName(attrs, this.hass, d.entity_id)).join(this._t("and"));
     const unavailableText = (list) => this._t("notAvailable", { names: namesOf(list) });
 
     // Nothing reachable: do not claim anything is heating.
@@ -685,7 +750,9 @@ class SmartClimateCard extends LitElement {
     let mentioned = [];
     if (intent === "heat" || intent === "cool") {
       const wanted = intent === "heat" ? "heat" : "cool";
-      const active = auto.filter((d) => this.hass.states[d.entity_id]?.state === wanted);
+      const active = auto.filter(
+        (d) => this.hass.states[d.entity_id]?.state === wanted && !this._isIdling(d.entity_id)
+      );
       let list = active;
       if (!list.length) {
         // Device states may lag behind the decision: fall back to the roles.
@@ -695,7 +762,7 @@ class SmartClimateCard extends LitElement {
       }
       if (intent === "heat" && attrs.support_active) {
         for (const s of supportDevices(attrs)) {
-          if (modeOf(s) === "auto" && !list.includes(s)) list = [...list, s];
+          if (modeOf(s) === "auto" && !list.includes(s) && !this._isIdling(s.entity_id)) list = [...list, s];
         }
       }
       // An unreachable device cannot be heating or cooling.
@@ -714,7 +781,7 @@ class SmartClimateCard extends LitElement {
         t: target,
       });
       if (intent === "heat" && supportPause(attrs)?.kind) {
-        const paused = supportDevices(attrs).map((d) => entityName(this.hass, d.entity_id));
+        const paused = supportDevices(attrs).map((d) => deviceName(attrs, this.hass, d.entity_id));
         if (paused.length) text += ` (${this._t("paused", { names: paused.join(this._t("and")) })})`;
       }
     } else {
@@ -840,7 +907,7 @@ class SmartClimateCard extends LitElement {
       (d) => (this.hass.states[d.entity_id]?.attributes.fan_modes || []).length
     );
     const devState = fanDevice ? this.hass.states[fanDevice.entity_id] : undefined;
-    const devName = fanDevice ? entityName(this.hass, fanDevice.entity_id) : "";
+    const devName = fanDevice ? deviceName(attrs, this.hass, fanDevice.entity_id) : "";
     const devFan = devState?.attributes.fan_mode;
     const label = (m) => (["auto", "low", "medium", "high"].includes(m) ? this._t(`fan_${m}`) : m);
     return html`
@@ -900,7 +967,7 @@ class SmartClimateCard extends LitElement {
         <div class="hint">
           <span>
             ${this._t("supportText", { d: fmtTemp(delta, this.hass) })}
-            <span class="muted">(${support.map((d) => entityName(this.hass, d.entity_id)).join(", ")})</span>
+            <span class="muted">(${support.map((d) => deviceName(attrs, this.hass, d.entity_id)).join(", ")})</span>
           </span>
         </div>
         ${this._renderSupportBoost(attrs)}
@@ -1059,6 +1126,14 @@ class SmartClimateCard extends LitElement {
           </button>
         </div>
         ${this._renderWarmUp(attrs, value)}
+        ${attrs.warm_up ? "" : this._renderDurations(attrs, { isOverride, isInfinity, isNext })}
+      </section>
+    `;
+  }
+
+  /** The other choices: this temperature for a while. Not shown during "Opwarmen", which has its own Stop. */
+  _renderDurations(attrs, { isOverride, isInfinity, isNext }) {
+    return html`
         ${"warm_up" in attrs ? html`<div class="how-long">${this._t("howLong")}</div>` : ""}
         <div class="choices">
           <button class="choice" @click=${() => this.startOverride("timer", 30)}>${this._t("min30")}</button>
@@ -1068,7 +1143,7 @@ class SmartClimateCard extends LitElement {
           </button>
           <button
             class="choice"
-            ?active=${isInfinity && !attrs.warm_up}
+            ?active=${isInfinity}
             @click=${() => this.startOverride("infinity")}
           >
             ${this._t("infinity")}
@@ -1079,7 +1154,6 @@ class SmartClimateCard extends LitElement {
               <ha-icon icon="mdi:calendar-clock"></ha-icon>${this._t("backToSchedule")}
             </button>`
           : ""}
-      </section>
     `;
   }
 
@@ -1090,7 +1164,7 @@ class SmartClimateCard extends LitElement {
   _renderWarmUp(attrs, value) {
     if (!("warm_up" in attrs)) return "";
     const heaters = this._devices(attrs).filter((d) => d.role !== "cool");
-    const names = heaters.map((d) => entityName(this.hass, d.entity_id)).join(this._t("and"));
+    const names = heaters.map((d) => deviceName(attrs, this.hass, d.entity_id)).join(this._t("and"));
     if (!attrs.warm_up) {
       return html`
         <button class="warm" @click=${this.onWarmUp}>
@@ -1108,8 +1182,6 @@ class SmartClimateCard extends LitElement {
     const room = attrs.current_temperature;
     const reached = typeof room === "number" && room >= Number(attrs.override_temperature);
     const eta = !reached && Number(attrs.eta_minutes) > 0 ? this._minutes(attrs.eta_minutes) : null;
-    const primary = heaters.find((d) => d.tier !== "support") ?? heaters[0];
-    const together = attrs.support_boost_until && heaters.length > 1;
     return html`
       <div class="warm warm--on" role="status">
         <ha-icon icon="mdi:fire"></ha-icon>
@@ -1120,12 +1192,6 @@ class SmartClimateCard extends LitElement {
               : ""}
           </span>
           <span class="warm-sub">
-            ${reached
-              ? ""
-              : this._t(together ? "warmWithAll" : "warmWithOne", {
-                  names: together ? names : primary ? entityName(this.hass, primary.entity_id) : "",
-                  t,
-                })}
             ${this._t("warmStays")}
           </span>
         </span>
@@ -1440,8 +1506,9 @@ class SmartClimateCard extends LitElement {
     .chips {
       display: flex;
       flex-direction: column;
-      align-items: flex-end;
+      align-items: stretch;
       gap: 6px;
+      margin-top: 12px;
       max-width: 100%;
       min-width: 0;
     }
@@ -1463,6 +1530,46 @@ class SmartClimateCard extends LitElement {
     button.chip {
       cursor: pointer;
       text-align: left;
+      width: 100%;
+      min-height: 56px;
+      gap: 12px;
+      padding: 8px 12px;
+      border-radius: var(--sc-radius);
+      font-size: 15px;
+    }
+
+    button.chip .chip-text {
+      flex: 1;
+    }
+
+    button.chip > ha-icon:first-child {
+      --mdc-icon-size: 24px;
+    }
+
+    .devmenu-set {
+      margin-bottom: 8px;
+      font-size: 13px;
+      color: var(--sc-muted);
+    }
+
+    .chip-detail {
+      font-size: 13px;
+      color: var(--sc-muted);
+    }
+
+    .sentence[quiet] {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    button.chip > ha-icon.chip-more {
+      --mdc-icon-size: 20px;
+      color: var(--sc-muted);
     }
 
     .chip--static .chip-line {

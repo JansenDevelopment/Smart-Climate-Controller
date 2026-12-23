@@ -525,7 +525,10 @@ export function createHass(name, lang, onChange, dark = false) {
     "climate.airco": {
       entity_id: "climate.airco",
       state: sc.airco,
-      attributes: { friendly_name: "Airco", hvac_modes: ["off", "heat", "cool", "fan_only"] },
+      attributes: {
+        friendly_name: "Airco Climate", hvac_modes: ["off", "heat", "cool", "fan_only"],
+        temperature: sc.airco === "cool" ? 20 : 28, fan_mode: "medium",
+      },
     },
     "zone.home": { entity_id: "zone.home", state: "1", attributes: { friendly_name: "Home" } },
     "sensor.smart_climate_presence": {
@@ -544,7 +547,12 @@ export function createHass(name, lang, onChange, dark = false) {
     states["climate.cv"] = {
       entity_id: "climate.cv",
       state: sc.cv,
-      attributes: { friendly_name: "CV", hvac_modes: ["off", "heat"] },
+      // Like the real one: the thermostat is named after its room, the card has to call it "CV".
+      attributes: {
+        friendly_name: lang === "nl" ? "Woonkamer" : "CV", hvac_modes: ["off", "heat"],
+        temperature: sc.cv === "heat" ? 21 : null,
+        hvac_action: sc.cvAction ?? (sc.cv === "heat" ? "heating" : "idle"),
+      },
     };
   }
   const attrs = () => states[ENTITY].attributes;
