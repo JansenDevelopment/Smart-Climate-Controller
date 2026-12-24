@@ -1204,10 +1204,16 @@ class SmartClimateCard extends LitElement {
 
   // ── Helpers ──────────────────────────────────────────────────────────────
 
-  /** Temperature shown in the stepper: the user's pick, else the backend's. */
+  /**
+   * Temperature shown in the stepper: the user's pick, else that of the running
+   * override. Without one it starts at the comfort temperature, not at the last
+   * override: that may be a 15° from weeks ago.
+   */
   _stepValue(attrs) {
     if (this._touched && this._overrideTemp != null) return this._overrideTemp;
-    const v = Number(attrs.override_temperature ?? attrs.temperature ?? 21);
+    const running = String(attrs.mode ?? "").startsWith("override") ? attrs.override_temperature : null;
+    const comfort = attrs.intent === "cool" ? attrs.cool_auto_temperature : attrs.auto_temperature;
+    const v = Number(running ?? comfort ?? attrs.temperature ?? 21);
     return Math.min(OVERRIDE_MAX, Math.max(OVERRIDE_MIN, Number.isNaN(v) ? 21 : v));
   }
 
